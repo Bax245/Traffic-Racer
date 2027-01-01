@@ -171,6 +171,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ffd0bf;outline-offse
   <p class="keys">Tastatur: WASD oder Pfeile, Leertaste Handbremse, T Fahrgefühl, N Tag/Nacht, B nasse Straße, F Nebel, G Regen, L Farben, R zurück auf die Straße, Esc Pause</p>
   </div>
   <div class="pg" data-p="3"><div class="row"><label>Grafik</label><div class="seg" data-set="gfx"><button data-v="low">Niedrig</button><button data-v="mid">Mittel</button><button data-v="high">Hoch</button></div></div>
+    <div class="row"><label>Bewegungsunschärfe</label><div class="seg" data-set="blur"><button data-v="0">Aus</button><button data-v="1">Normal</button><button data-v="2">Stark</button></div></div>
     <div class="row"><label>FPS-Anzeige</label><div class="seg" data-set="fps"><button data-v="1">An</button><button data-v="0">Aus</button></div></div>
     <div class="row"><label for="rVol">Lautstärke <span id="oVol"></span></label><input type="range" id="rVol" min="0" max="100" step="5"></div></div>
   <div class="foot"><button class="go" id="bGo">Losfahren</button>
@@ -197,14 +198,14 @@ const rnd=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a);
 const hash=n=>{n=Math.sin(n*127.1+311.7)*43758.5453;return n-Math.floor(n)};
 
 /* ============ EINSTELLUNGEN ============ */
-const S={mode:'crash',lanes:4,traffic:2,steer:'wheel',sens:100,size:100,vol:60,swap:0,touch:matchMedia('(pointer:coarse)').matches?1:0,gfx:matchMedia('(pointer:coarse)').matches?'mid':'high',fps:1,night:0,wet:1,fog:1,rain:0,look:'film',map:'tokio'};
+const S={mode:'crash',lanes:4,traffic:2,steer:'wheel',sens:100,size:100,vol:60,swap:0,touch:matchMedia('(pointer:coarse)').matches?1:0,gfx:matchMedia('(pointer:coarse)').matches?'mid':'high',fps:1,night:0,wet:1,fog:1,rain:0,look:'film',map:'tokio',blur:1};
 try{Object.assign(S,JSON.parse(localStorage.getItem('trafficracer.settings')||'{}'))}catch(e){}
 // Fahrgefühl-Regler: Prozent der Grundwerte in TUNE. [Name, min, max]
 const FEEL={lenk:['Lenkstärke',30,250],lenkV:['Lenkung bei Tempo',30,250],last:['Kurve beim Bremsen',0,250],reakt:['Einlenken',30,250],rueck:['Zurückstellen',30,250],
   grip:['Grip',30,200],hand:['Handbremse',0,250],gas:['Beschleunigung',40,250],brems:['Bremskraft',40,200],
-  neig:['Neigung',0,300],kdist:['Kamera-Abstand',60,180],kfolg:['Kamera folgt',30,250],tempo:['Tempogefühl',0,130]};
+  neig:['Neigung',0,300],kdist:['Kamera-Abstand',60,180],kfolg:['Kamera folgt',30,250],tempo:['Tempogefühl',0,130],kbew:['Kamera-Bewegung',0,200]};
 // Abgestimmtes Grundgefühl (31.12.2026): diese Faktoren sind im Regler 100 %
-const BASE={lenk:.95,lenkV:1.5,last:.7,reakt:1.5,rueck:1.2,grip:1.25,hand:1,gas:1.3,brems:1.45,neig:.7,kdist:1,kfolg:.85,tempo:2},FEELV=2;
+const BASE={lenk:.95,lenkV:1.5,last:.7,reakt:1.5,rueck:1.2,grip:1.25,hand:1,gas:1.3,brems:1.45,neig:.7,kdist:1,kfolg:.85,tempo:2,kbew:1},FEELV=2;
 const PRESET={normal:{},direkt:{lenk:115,reakt:130,rueck:130,grip:110,neig:70,kfolg:130},schwer:{lenk:88,reakt:60,rueck:70,grip:80,neig:170,kfolg:70}};
 const feelOf=n=>{const o={};for(const k in FEEL)o[k]=PRESET[n][k]??100;return o};
 S.feel={...feelOf('normal'),...(S.feelV===FEELV?S.feel:{})};S.feelV=FEELV;
@@ -384,7 +385,7 @@ const Score={pts:0,mult:1,time:0,best:1,near:0,lastSide:0,lastT:-9,HOLD:4.5,MAX:
     const g=t.near,big=t.ty===2?1.5:1,sp=clamp(car.vf/55,.6,1.5);let base=25,up=.04,txt='',c='c1';
     if(g<.35){base=500;up=.3;txt='Haarscharf!';c='c3'}else if(g<.75){base=250;up=.2;txt='Sehr knapp!';c='c2'}else if(g<1.35){base=100;up=.12;txt='Knapp!'}
     const side=Math.sign(t.d-car.d);
-    if(txt){this.near++;if(this.lastSide===-side&&game.time-this.lastT<.55){base+=400;up+=.2;txt='Durchgequetscht!';c='c3'}this.lastSide=side;this.lastT=game.time;vis.kick=Math.min(4,vis.kick+up*10)}
+    if(txt){this.near++;if(this.lastSide===-side&&game.time-this.lastT<.55){base+=400;up+=.2;txt='Durchgequetscht!';c='c3'}this.lastSide=side;this.lastT=game.time;vis.kick=Math.min(4,vis.kick+up*10);vis.swayV=clamp(vis.swayV+side*up*5,-2,2)}
     const p=Math.round(base*sp*big*this.mult/5)*5;this.pts+=p;this.mult=Math.min(this.MAX,this.mult+up);this.best=Math.max(this.best,this.mult);
     this.time=txt?this.HOLD:Math.max(this.time,this.HOLD*.6);
     if(txt){pop(txt,c,p);Snd.ding(this.mult,base>=500)}else gain(p)},
@@ -1220,7 +1221,7 @@ vec3 city(vec3 p,vec3 r){vec3 c=mix(vec3(.62,.74,.85),vec3(.16,.36,.7),sqrt(clam
  if(uT>.01){vec3 u=vec3(.035,.036,.04);if(r.y>.03){float q=(5.6-p.y)/r.y,x=abs(p.x+r.x*q),y=fract((p.z+r.z*q)/9.);u+=vec3(1.5,1.35,1.1)*smoothstep(.5,.3,abs(x-4.))*smoothstep(.02,.08,y)*smoothstep(.62,.55,y)*exp(-q*.03);}c=mix(c,u,uT);}
  return c;}
 `;
-function carMat(o={}){const m=new THREE.MeshStandardMaterial({vertexColors:true,envMap:carEnv,envMapIntensity:.5,...(o.glass?{transparent:true,depthWrite:false}:{})});m.userData.u={uPaint:{value:new THREE.Color()},uAcc:{value:new THREE.Color()},uRim:{value:new THREE.Color()},uLi:{value:new THREE.Vector4()}};
+function carMat(o={}){const m=new THREE.MeshStandardMaterial({vertexColors:true,envMap:carEnv,envMapIntensity:.5,...(o.glass?{transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.ZeroFactor}:{})});m.userData.u={uPaint:{value:new THREE.Color()},uAcc:{value:new THREE.Color()},uRim:{value:new THREE.Color()},uLi:{value:new THREE.Vector4()}};
   m.onBeforeCompile=s=>{Object.assign(s.uniforms,CU,NU,m.userData.u);s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\n'+CAR_V).replace('#include <begin_vertex>',CAR_V2);
     s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\n'+CAR_F).replace('#include <roughnessmap_fragment>','float roughnessFactor=vMx.x;').replace('#include <metalnessmap_fragment>','float metalnessFactor=vMx.y;').replace('#include <emissivemap_fragment>','totalEmissiveRadiance+=vEm;'+(o.glass?'diffuseColor.a=vMx.z;':''))
     .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
@@ -1231,7 +1232,8 @@ if(vMx.x<.3){vec3 rw=inverseTransformDirection(reflect(-normalize(vViewPosition)
  vec3 rc=city(vec3(uD+dot(q,rr),q.y,uS+dot(q,f3)),vec3(dot(rw,rr),rw.y,dot(rw,f3)));outgoingLight=mix(outgoingLight,rc*1.15,fr);${o.glass?'diffuseColor.a=mix(diffuseColor.a,1.,fr);':''}}
 #endif
 outgoingLight=clamp(outgoingLight,0.,12.);
-#include <opaque_fragment>`)};
+#include <opaque_fragment>${o.glass?'':`
+gl_FragColor.a=${o.inst?'.3':'0.'};`}`)};
   m.customProgramCacheKey=()=>'car'+(o.glass?1:0)+(o.inst?2:0);carMats.push(m);return m}
 const carMats=[],reflect=()=>{for(const m of carMats){const w=Q0.refl?{REFL:1}:{};if(!!m.defines.REFL!==!!Q0.refl){if(Q0.refl)m.defines.REFL=1;else delete m.defines.REFL;m.needsUpdate=true}}};
 const b64=(s,T)=>new T(Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer),KAN={tail:1,tail2:1,rev:2,head:3,paint:4,accent:5,rim:6,lampe:3};
@@ -1269,7 +1271,7 @@ const blob=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI
 const TUBE={l:LY.tube,m:3,c:0},inTube=s=>Zone.at(Math.floor(s/CH))==='t';
 // Licht auf der Strasse unter jedem Auto (hinten rot, vorne Scheinwerfer) und kleine Lichtpunkte fuer ferne Ruecklichter und Laternen
 const lampAt=(s,d)=>{if(inTube(s))return .62;const q=((s+12.5)%45+45)%45-22.5,L=Road.wall-1.65,e=a=>{const r=1+((d-a)**2+q*q)/70;return 1/(r*r)};return 1.7*(e(L)+e(-L))};
-const FOG_F='uniform vec3 fc;uniform vec2 fr;',fogU={fc:{value:new THREE.Color()},fr:{value:new THREE.Vector2(180,AHEAD+20)}},addMat=(v,f,o={})=>new THREE.ShaderMaterial({uniforms:{...fogU,nG:NU.nG},vertexShader:v,fragmentShader:FOG_F+f,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,...o});
+const FOG_F='uniform vec3 fc;uniform vec2 fr;',fogU={fc:{value:new THREE.Color()},fr:{value:new THREE.Vector2(180,AHEAD+20)}},addMat=(v,f,o={})=>new THREE.ShaderMaterial({uniforms:{...fogU,nG:NU.nG},vertexShader:v,fragmentShader:FOG_F+f,transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,...o});
 const pool=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1,1,4).rotateX(-Math.PI/2),addMat(`attribute vec4 lk;varying vec2 q;varying vec4 k;varying float vz;void main(){k=lk;q=position.xz*vec2(5.2,17.);q.y+=2.5;q.y+=0.;vec4 m=viewMatrix*modelMatrix*instanceMatrix*vec4(q.x,.05,q.y+sign(q.y)*lk.y,1.);vz=-m.z;gl_Position=projectionMatrix*m;}`,
   `uniform float nG;varying vec2 q;varying vec4 k;varying float vz;void main(){float s=k.x*.62;vec2 a=vec2((abs(q.x)-s)/.75,(q.y+.5)/(q.y<-.5?1.5:.35));vec3 c=vec3(1.,.05,.02)*(.045+.30*k.z)*exp(-dot(a,a));
  if(q.y>0.){float z=q.y,w=.5+z*.17,x=abs(q.x)-s;c+=vec3(1.,.93,.80)*max(k.w,0.)*.16*exp(-x*x/(w*w))*smoothstep(0.,1.5,z)*smoothstep(10.8,3.,z);}
@@ -1282,7 +1284,7 @@ const poolAt=(i,m,hw,hl,b,h,k)=>{pool.setMatrixAt(i,m);const g=Q0.bloom?1:.22;po
 // Lichtstrahlen im Dunst: Kegel unter den Laternen und vor den Scheinwerfern. Benutzen die Positionen von Laternen bzw. Autos mit, kosten also kaum Rechenzeit
 const beamU={...fogU,nG:NU.nG,nT:NU.nT,nB:{value:0}},BF='uniform float nG,nT,nB;varying vec3 vN,vP;varying vec2 q;varying float k;',
   tubeGeo=(n,m,f)=>{const p=[],u=[],ix=[];for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){p.push(...f(i/n*Math.PI*2,j/m));u.push(i/n,j/m)}for(let j=0;j<m;j++)for(let i=0;i<n;i++){const a=j*(n+1)+i,b=a+n+1;ix.push(a,b,a+1,b,b+1,a+1)}const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(ix);g.computeVertexNormals();return g},
-  bMat=(v,f)=>new THREE.ShaderMaterial({uniforms:beamU,vertexShader:BF+v,fragmentShader:FOG_F+BF+'void main(){vec3 n=normalize(vN),v=normalize(-vP);float e=abs(dot(n,v)),z=-vP.z;'+f+'c*=nG*nB*(1.-smoothstep(fr.x*.6,min(fr.y,420.),z))*smoothstep(.8,5.,z);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+  bMat=(v,f)=>new THREE.ShaderMaterial({uniforms:beamU,vertexShader:BF+v,fragmentShader:FOG_F+BF+'void main(){vec3 n=normalize(vN),v=normalize(-vP);float e=abs(dot(n,v)),z=-vP.z;'+f+'c*=nG*nB*(1.-smoothstep(fr.x*.6,min(fr.y,420.),z))*smoothstep(.8,5.,z);gl_FragColor=vec4(c,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendDst:THREE.OneFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor,side:THREE.DoubleSide});
 const shaft=new THREE.InstancedMesh(tubeGeo(14,3,(a,h)=>[Math.cos(a)*lerp(.22,4.2,h),9.02-h*8.9,2.65+Math.sin(a)*lerp(.75,4.6,h)]),bMat(`void main(){q=uv;k=1.;mat4 m=viewMatrix*modelMatrix*instanceMatrix;vec4 p=m*vec4(position,1.);vP=p.xyz;vN=mat3(m)*normal;gl_Position=projectionMatrix*p;}`,
   `float h=q.y;vec3 c=vec3(1.,.74,.46)*.24*e*e*e*pow(max(1.-h,0.),1.5)*(.86+.14*sin(vP.x*1.3+nT*.7+h*9.));`),1);
 const ray=new THREE.InstancedMesh((()=>{const g=[-1,1].map(s=>tubeGeo(10,3,(a,h)=>[s+Math.cos(a)*lerp(.09,1.15,h),Math.sin(a)*lerp(.07,.50,h)-h*.04,h]));const p=[],u=[],n=[],ix=[];g.forEach((q,i)=>{const b=p.length/3;p.push(...q.attributes.position.array);u.push(...q.attributes.uv.array);n.push(...q.attributes.normal.array);ix.push(...[...q.index.array].map(x=>x+b))});const sd=[];for(let i=0;i<p.length/3;i++)sd.push(i<p.length/6?-1:1);const o=new THREE.BufferGeometry();o.setAttribute('sx',new THREE.Float32BufferAttribute(sd,1));o.setAttribute('position',new THREE.Float32BufferAttribute(p,3));o.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));o.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));o.setIndex(ix);return o})(),
@@ -1324,7 +1326,7 @@ glow.put=(p,r,g,b,w)=>{if(glow.n<GN){glow.ps.setXYZW(glow.n,p.x,p.y,p.z,w);glow.
 const WN=64,wind=new THREE.InstancedMesh(new THREE.BoxGeometry(.018,.018,1),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false,fog:false}),WN),wP=[...Array(WN)].map(()=>({a:rnd(6.28),r:rnd(4.5,13),z:rnd(-8,70)}));wind.frustumCulled=false;scene.add(wind);
 
 /* ============ REIFENSPUREN ============
-   Jedes Rad zieht ein eigenes Band auf der Straße. Stärke = wie sehr der Reifen wirklich rutscht, normale Spurwechsel hinterlassen nichts.
+   Jedes Rad zieht ein eigenes Band auf der Straße. Stärke = wie sehr der Reifen wirklich rutscht, beim normalen Rollen ziehen nur die Hinterräder eine leichte Spur, in Kurven wird sie dunkler.
    Ringspeicher: die ältesten Spuren blenden aus. Ein Zeichenaufruf, schreibt keine Tiefe, liegt per polygonOffset über der Straße (kein Flackern) */
 const Skid={N:4000,head:0,ox:0,oz:0,W:[],
   init(){const N=this.N,g=this.g=new THREE.BufferGeometry(),ix=new Uint16Array(N*6);for(let i=0;i<N;i++)ix.set([0,2,1,1,2,3].map(k=>i*4+k),i*6);
@@ -1339,7 +1341,7 @@ void main(){float a=abs(k.x),fw=fwidth(k.x),s=clamp(k.z,0.,1.),nr=1.-smoothstep(
  float rb=mix(1.,.55+.45*smoothstep(.03,.09,min(abs(a-.34),abs(a-.0)*1.4)),nr);  // Profilrillen, nur aus der Nähe
  float n=w2(vec2(k.x*3.2+20.,k.y*.55))*.55+w2(vec2(k.x*9.+50.,k.y*2.3))*.45;     // Gummi verteilt sich streifig
  float al=s*e*rb*mix(.74,1.,smoothstep(.25,.85,a))*mix(1.,.55+.75*n,nr*(1.-.55*s));
- al*=(nV>.5?.45:1.)*(1.-smoothstep(fr.x,fr.y,vz));gl_FragColor=vec4(0.,0.,0.,clamp(al*.8,0.,.8));}`}));
+ al*=(nV>.5?.85:1.)*(1.-smoothstep(fr.x,fr.y,vz));gl_FragColor=vec4(0.,0.,0.,clamp(al*.8,0.,.8));}`}));
     this.m.frustumCulled=false;this.m.renderOrder=-1;this.m.visible=false;scene.add(this.m)},
   clear(){this.head=0;this.W=[];this.p.array.fill(0);this.q.array.fill(0);this.p.needsUpdate=this.q.needsUpdate=true;this.p.clearUpdateRanges();this.q.clearUpdateRanges();this.full=true;this.m.visible=false},
   edge(i,e,E){const p=this.p.array,q=this.q.array,o=(i*4+e*2)*3,c=(i*4+e*2)*4;p[o]=E.lx;p[o+1]=E.y;p[o+2]=E.lz;p[o+3]=E.rx;p[o+4]=E.y;p[o+5]=E.rz;q[c]=-1;q[c+4]=1;q[c+1]=q[c+5]=E.v;q[c+2]=q[c+6]=E.s;this.lo=Math.min(this.lo,i);this.hi=Math.max(this.hi,i)},
@@ -1355,9 +1357,9 @@ void main(){float a=abs(k.x),fw=fwidth(k.x),s=clamp(k.z,0.,1.),nr=1.-smoothstep(
   run(dt){if(dt<=0)return;this.lo=1e9;this.hi=-1;
     if(org.x!==this.ox||org.z!==this.oz){const ax=this.ox-org.x,az=this.oz-org.z,p=this.p.array;for(let i=0;i<p.length;i+=3){p[i]+=ax;p[i+2]+=az}for(const w of this.all())if(w.E){w.E.lx+=ax;w.E.rx+=ax;w.E.lz+=az;w.E.rz+=az}this.ox=org.x;this.oz=org.z;this.full=true}
     if(game.state==='run'||game.state==='crash'){const sp=Math.hypot(car.vx,car.vz),sn=Math.sin(rp.yaw),cs=Math.cos(rp.yaw),rs=Math.sin(car.rh),rc=Math.cos(car.rh),
-        lat=smooth(.105,.24,car.slip)*smooth(3,8,sp),hb=smooth(.35,.8,car.hb)*smooth(3,9,sp),br=(car.gear>0?car.brk:0)*smooth(7,20,sp),go=car.gear===1?smooth(.75,1,car.thr)*(1-smooth(5,11,sp))*smooth(.3,1.2,sp):0,ld=clamp(car.ay/60,-1,1);
+        lat=smooth(.105,.24,car.slip)*smooth(3,8,sp),hb=smooth(.35,.8,car.hb)*smooth(3,9,sp),br=(car.gear>0?car.brk:0)*smooth(7,20,sp),roll=smooth(.8,4,sp),cv=smooth(.02,.09,car.slip)*roll,go=car.gear===1?smooth(.75,1,car.thr)*(1-smooth(5,11,sp))*smooth(.3,1.2,sp):0,ld=clamp(car.ay/60,-1,1);
       wheels.forEach((q,i)=>{const px=q.p.position.x,pz=q.p.position.z,x=rp.x+cs*px+sn*pz,z=rp.z-sn*px+cs*pz,al=(x-rp.x)*rs+(z-rp.z)*rc;
-        let a=q.front?Math.max(lat*.8,br*.5):Math.max(lat,hb,br*.32,go*.7);a*=clamp(1+ld*Math.sign(px)*.35,.55,1.15); // kurvenäußere Räder tragen mehr
+        let a=q.front?Math.max(lat*.8,br*.5,cv*.45):Math.max(lat,hb,br*.32,go*.7,roll*.55+cv*.2);a*=clamp(1+ld*Math.sign(px)*.35,.55,1.15); // kurvenäußere Räder tragen mehr
         this.wheel(this.W[i]||(this.W[i]={}),x,z,Road.y(rp.s+al)+.012,Math.min(1,a),q.front?.125:.155,rp.yaw,dt)});
       for(const t of Traffic.list)if(t.wreck>0){const v=Math.hypot(t.vx,t.vz),sn=Math.sin(t.yaw),cs=Math.cos(t.yaw);t.sk=t.sk||[{},{},{},{}];t.sk.forEach((w,i)=>{const px=(i&1?1:-1)*t.hw*.8,pz=(i&2?1:-1)*t.hl*.6,ox=cs*px+sn*pz,oz=-sn*px+cs*pz;this.wheel(w,t.x+ox,t.z+oz,Road.y(t.s+ox*Math.sin(t.rh)+oz*Math.cos(t.rh))+.012,.85*smooth(.8,5,v),.12,t.yaw,dt)})}}
     this.u.hd.value=this.head;const n=Math.min(this.head,this.N);this.m.visible=n>0;this.g.setDrawRange(0,n*6);
@@ -1367,7 +1369,8 @@ Skid.init();
 
 const M=new THREE.Matrix4(),M2=new THREE.Matrix4(),Q=new THREE.Quaternion(),E=new THREE.Euler(0,0,0,'YXZ'),V=new THREE.Vector3(),V1=new THREE.Vector3(1,1,1),K=new THREE.Color();
 const org={x:0,z:0},rp={x:0,z:0,yaw:0,s:0};
-const vis={roll:0,rollV:0,pitch:0,pitchV:0,camYaw:0,dist:6,fov:60,look:0,cy:0,orbit:0,ax:0,kick:0,first:true};
+const vis={roll:0,rollV:0,pitch:0,pitchV:0,camYaw:0,dist:6,fov:60,look:0,cy:0,orbit:0,ax:0,kick:0,first:true,sway:0,swayV:0,t:0,gp:0,gear:1};
+const vnoise=x=>{const i=Math.floor(x),f=x-i,u=f*f*(3-2*f);return lerp(hash(i),hash(i+1),u)-.5};
 function spring(p,v,t,k,c,dt){for(let i=0;i<2;i++){vis[v]+=((t-vis[p])*k-vis[v]*c)*dt/2;vis[p]+=vis[v]*dt/2}}
 function draw(dt,al){
   const sp=Math.hypot(car.vx,car.vz),n=sat(sp/78);
@@ -1406,11 +1409,15 @@ function draw(dt,al){
     vis.ax=damp(vis.ax,clamp(car.ax,-13,10),5,dt);
     vis.dist=damp(vis.dist,(6.3-n*.75)*F('kdist')+vis.ax*.07,7,dt);vis.fov=damp(vis.fov,57+(21*Math.pow(n,1.25)+Math.max(0,vis.ax)*.35)*F('tempo'),5,dt);
     vis.look=damp(vis.look,car.steer*lerp(.5,1.1,n),4,dt);
+    // Kamera-Bewegung: schwingt in Kurven nach außen, drückt beim Gasgeben nach hinten und beim Bremsen nach vorne, ruckt beim Schalten, spürt Bodenwellen und Luftdruck knapper Überholer
+    const KB=F('kbew'),n2=n*n*KB;vis.t+=dt;if(car.gear!==vis.gear){if(car.gear>vis.gear&&car.gear>1)vis.gp=1;vis.gear=car.gear}vis.gp*=Math.exp(-7*dt);
+    spring('sway','swayV',clamp(car.ay*.012,-.24,.24),55,12.5,dt);
+    const sw=vis.sway*KB+(Math.sin(vis.t*1.7)+.6*Math.sin(vis.t*2.9+1))*.022*n2,bp=vnoise(rp.s/11)*.075*n2+vnoise(rp.s/3.7+50)*.02*n2,hr=(Math.sin(vis.t*1.3+2)+.5*Math.sin(vis.t*2.3))*.0035*n2,ld=(vis.ax*.045-vis.gp*.13*n)*KB,nod=vis.ax*.011*KB;
     const fs=Math.sin(vis.camYaw),fc=Math.cos(vis.camYaw),h=(2.35-n*.45)*lerp(1,F('kdist'),.7),cs=rp.s-vis.dist*Math.cos(vis.camYaw-car.rh);
-    const t=perf*.001,sk=game.shake*.22+Math.pow(n,4)*.011*F('tempo'),jx=(Math.sin(t*61)+Math.sin(t*37.7))*sk*.5,jy=(Math.sin(t*53+1)+Math.sin(t*71.3))*sk*.5;
-    cam.position.set(X-fs*vis.dist+jx*fc,Math.max(y,Road.y(Math.max(0,cs)))+h+jy,Z-fc*vis.dist-jx*fs);
-    const A=10;cam.up.set(-fc*vis.roll*-.35,1,fs*vis.roll*-.35);
-    cam.lookAt(X+fs*A-fc*vis.look,y+gr*Math.cos(rel)*A+.8+jy*.5,Z+fc*A+fs*vis.look);vis.kick*=Math.exp(-5*dt);cam.fov=vis.fov+vis.kick}
+    const t=vis.t,CD=vis.dist+ld,sk=game.shake*.22+Math.pow(n,4)*.011*F('tempo'),jx=(Math.sin(t*61)+Math.sin(t*37.7))*sk*.5+sw,jy=(Math.sin(t*53+1)+Math.sin(t*71.3))*sk*.5+bp;
+    cam.position.set(X-fs*CD+jx*fc,Math.max(y,Road.y(Math.max(0,cs)))+h+jy,Z-fc*CD-jx*fs);
+    const A=10;{const ro=vis.roll*(.35+.25*KB)+hr;cam.up.set(fc*ro,1,-fs*ro)}
+    cam.lookAt(X+fs*A-fc*vis.look,y+gr*Math.cos(rel)*A+.8+nod+jy*.5,Z+fc*A+fs*vis.look);vis.kick*=Math.exp(-5*dt);cam.fov=vis.fov+vis.kick}
   cam.updateProjectionMatrix();
   game.shake*=Math.exp(-5*dt);
   NU.nT.value=perf*.001%1000;if(night){cam.updateMatrixWorld();const lm=Kit.get('lamp')?.near;if(lm)for(let i=0;i<lm.count;i++){const A=lm.instanceMatrix.array,o=i*16;V.set(A[o+8]*2.65+A[o+12],A[o+13]+9,A[o+10]*2.65+A[o+14]);const a=V.distanceTo(cam.position);if(a<520)glow.put(V,...(Q0.bloom?[.22,.15,.085]:[.6,.42,.24]),1.3)}
@@ -1428,11 +1435,23 @@ function draw(dt,al){
   const wo=menu?0:Math.min(.6,smooth(46,76,sp)*.3*F('tempo'));wind.visible=wo>.01;
   if(wind.visible){wind.material.opacity=wo;const a=Math.atan2(car.vx,car.vz),as=Math.sin(a),ac=Math.cos(a);E.set(-Math.atan(gr),a,0);Q.setFromEuler(E);
     wP.forEach((w,i)=>{w.z-=sp*dt;if(w.z<-10){w.z+=80;w.a=rnd(6.28);w.r=rnd(4.5,13)}const l=Math.cos(w.a)*w.r;M.compose(V.set(X+as*w.z-ac*l,y+1.6+Math.abs(Math.sin(w.a))*w.r*.7+gr*w.z,Z+ac*w.z+as*l),Q,V2.set(1,1,1.5+sp*.045));wind.setMatrixAt(i,M)});wind.instanceMatrix.needsUpdate=true}
-  render();
+  MB.set(sp,gr);render();
 }
 const V2=new THREE.Vector3();
 function beamFor(c){const vm=c.matrixWorldInverse;V.set(0,.68,car.hl-.25).applyQuaternion(player.quaternion).add(player.position);NU.nP.value.copy(V).applyMatrix4(vm);for(const[u,x,z,yy]of[[NU.nF,0,1,0],[NU.nR,1,0,0],[NU.nU,0,0,1]])u.value.set(x,yy,z).applyQuaternion(player.quaternion).transformDirection(vm)}
 
+/* ============ BEWEGUNGSUNSCHÄRFE (Mittel und Hoch) ============
+   Alles fließt vom Fluchtpunkt der Fahrt weg, nach außen quadratisch stärker (so bewegt sich eine Straße wirklich). Mitte, eigenes Auto und Verkehr bleiben scharf */
+const MB={fo:{value:new THREE.Vector2(.5,.5)},mb:{value:new THREE.Vector3(0,.1,1)},on:()=>!!(S.blur&&Q0.bloom),
+  set(sp,gr){let k=0;if(game.state!=='menu'&&this.on()&&sp>12){const a=Math.atan2(car.vx,car.vz);cam.updateMatrixWorld();V.set(Math.sin(a),gr,Math.cos(a)).normalize();const f=V.dot(cam.getWorldDirection(V2));V.multiplyScalar(200).add(cam.position).project(cam);
+      if(f>.5){this.fo.value.set(V.x*.5+.5,V.y*.5+.5);k=sp/60*smooth(14,48,sp)*smooth(.55,.9,f)*(1+vis.kick*.09)*(S.blur>1?.24:.125)}}
+    this.mb.value.set(k,S.blur>1?.095:.055,cam.aspect)}};
+const MB_F=`uniform vec2 fo;uniform vec3 mb;
+vec3 pic(){vec4 c=texture2D(t,v);vec2 d=(v-fo)*vec2(mb.z,1.);float r=length(d),a=clamp(c.a,0.,1.),L=min(r*r*mb.x,mb.y)*a;vec3 m=min(c.rgb,vec3(30.));
+ if(L<p.y*1.5)return m;vec2 st=(v-fo)/r*L;float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))),w=.2;m*=w;
+ for(int i=0;i<MBN;i++){vec4 q=textureLod(t,clamp(v+st*((float(i)+n)/float(MBN)-.5),p,1.-p),0.);float g=max(0.,1.-1.6*abs(clamp(q.a,0.,1.)-a));m+=min(q.rgb,vec3(14.))*g;w+=g;}
+ return m/w;}
+`;
 /* ============ BLOOM (nur nachts, Mittel und Hoch) ============
    Bild erst in voller Farbtiefe rechnen, helle Stellen in kleinen Stufen weichzeichnen, wieder draufaddieren */
 const Bloom={rt:null,ch:[],w:0,h:0,sc:new THREE.Scene(),cm:new THREE.OrthographicCamera(-1,1,1,-1,0,1),
@@ -1441,14 +1460,14 @@ const Bloom={rt:null,ch:[],w:0,h:0,sc:new THREE.Scene(),cm:new THREE.Orthographi
     this.first=this.mk('vec3 g(vec2 o){return min(texture2D(t,v+o*p).rgb,vec3(7.));}void main(){vec3 a=g(vec2(-1.,-1.)),b=g(vec2(1.,-1.)),c=g(vec2(-1.,1.)),d=g(vec2(1.,1.));vec4 w=1./(1.+vec4(max(a.r,max(a.g,a.b)),max(b.r,max(b.g,b.b)),max(c.r,max(c.g,c.b)),max(d.r,max(d.g,d.b))));vec3 s=(a*w.x+b*w.y+c*w.z+d*w.w)/dot(w,vec4(1.));float l=max(s.r,max(s.g,s.b));gl_FragColor=vec4(s*smoothstep(.38,1.3,l),1.);}',T());
     this.down=this.mk('void main(){vec3 s=texture2D(t,v).rgb*4.;for(int i=0;i<4;i++)s+=texture2D(t,v+p*vec2(i<2?-1.:1.,i==0||i==2?-1.:1.)).rgb;gl_FragColor=vec4(s/8.,1.);}',T());
     this.up=this.mk('void main(){vec3 s=vec3(0.);s+=texture2D(t,v+p*vec2(-2.,0.)).rgb+texture2D(t,v+p*vec2(2.,0.)).rgb+texture2D(t,v+p*vec2(0.,2.)).rgb+texture2D(t,v+p*vec2(0.,-2.)).rgb;s+=2.*(texture2D(t,v+p*vec2(-1.,1.)).rgb+texture2D(t,v+p*vec2(1.,1.)).rgb+texture2D(t,v+p*vec2(1.,-1.)).rgb+texture2D(t,v+p*vec2(-1.,-1.)).rgb);gl_FragColor=vec4(s/12.,1.);}',T(),{blending:THREE.AdditiveBlending,transparent:true});
-    this.end=this.mk('uniform sampler2D b;uniform float q;void main(){gl_FragColor=vec4(min(texture2D(t,v).rgb,vec3(30.))+texture2D(b,v).rgb*q,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',{...T(),b:{value:null},q:{value:.3},gP:NU.gP,gS:NU.gS,gH:NU.gH},{toneMapped:true});
+    this.end=this.mk('uniform sampler2D b;uniform float q;'+MB_F+'void main(){gl_FragColor=vec4(pic()+(q>0.?texture2D(b,v).rgb*q:vec3(0.)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',{...T(),b:{value:null},q:{value:.3},gP:NU.gP,gS:NU.gS,gH:NU.gH,fo:MB.fo,mb:MB.mb},{toneMapped:true,defines:{MBN:12}});
     this.q=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.first);this.q.frustumCulled=false;this.sc.add(this.q)},
   free(){this.rt?.dispose();for(const r of this.ch)r.dispose();this.rt=null;this.ch=[];this.w=0},
-  size(){const s=renderer.getDrawingBufferSize(V_2),n=Q0.bloom;if(this.rt&&this.w===s.x&&this.h===s.y&&this.n===n)return;if(!this.q)this.init();this.free();this.w=s.x;this.h=s.y;this.n=n;
+  size(){const s=renderer.getDrawingBufferSize(V_2),n=NU.nN.value>.5?Q0.bloom:0;if(this.rt&&this.w===s.x&&this.h===s.y&&this.n===n)return;if(!this.q)this.init();this.free();this.w=s.x;this.h=s.y;this.n=n;
     const o={type:THREE.HalfFloatType,generateMipmaps:false};this.rt=new THREE.WebGLRenderTarget(s.x,s.y,{...o,samples:4});let w=s.x,h=s.y;for(let i=0;i<n;i++){w=Math.max(2,w>>1);h=Math.max(2,h>>1);this.ch.push(new THREE.WebGLRenderTarget(w,h,{...o,depthBuffer:false}))}},
   pass(m,src,dst){m.uniforms.t.value=src.texture;m.uniforms.p.value.set(1/src.width,1/src.height);this.q.material=m;renderer.setRenderTarget(dst);renderer.render(this.sc,this.cm)},
-  run(){this.size();const c=this.ch,n=c.length;renderer.setRenderTarget(this.rt);renderer.render(scene,cam);renderer.autoClear=false;this.pass(this.first,this.rt,c[0]);for(let i=1;i<n;i++)this.pass(this.down,c[i-1],c[i]);for(let i=n-1;i>0;i--)this.pass(this.up,c[i],c[i-1]);
-    this.end.uniforms.q.value=[.3,.36,.44][S.fog|0];this.end.uniforms.b.value=c[0].texture;this.pass(this.end,this.rt,null);renderer.autoClear=true}};
+  run(){this.size();const c=this.ch,n=c.length,N=Q0.bloom>5?12:10;if(this.end.defines.MBN!==N){this.end.defines.MBN=N;this.end.needsUpdate=true}renderer.setRenderTarget(this.rt);renderer.render(scene,cam);renderer.autoClear=false;if(n)this.pass(this.first,this.rt,c[0]);for(let i=1;i<n;i++)this.pass(this.down,c[i-1],c[i]);for(let i=n-1;i>0;i--)this.pass(this.up,c[i],c[i-1]);
+    this.end.uniforms.q.value=n?[.3,.36,.44][S.fog|0]:0;this.end.uniforms.b.value=n?c[0].texture:null;this.pass(this.end,this.rt,null);renderer.autoClear=true}};
 const V_2=new THREE.Vector2();renderer.info.autoReset=false;
 /* ============ SPIEGELUNG der nassen Straße (Mittel und Hoch) ============
    Zweite Kamera unter der Fahrbahn zeichnet die Szene klein, danach senkrecht verwischt (nasser Asphalt zieht Lichter in die Länge) */
@@ -1470,7 +1489,7 @@ const Mirror={rt:null,cm:new THREE.PerspectiveCamera(),n:new THREE.Vector3(),a:n
 function pair(k){if(k==='rain'&&S.rain)S.wet=1;if(k==='wet'&&!S.wet)S.rain=0} // Regen macht nass, trocken beendet den Regen
 function applyRain(){applyNight();applyWet();kitDirty=true}
 function applyWet(){NU.nV.value=S.wet?(Q0.mir?1:2):0;if(NU.nV.value!==1)Mirror.free()}
-function render(){renderer.info.reset();if(NU.nV.value===1)Mirror.run();if(NU.nN.value>.5&&Q0.bloom)Bloom.run();else{if(Bloom.rt)Bloom.free();renderer.render(scene,cam)}}
+function render(){renderer.info.reset();if(NU.nV.value===1)Mirror.run();if((NU.nN.value>.5||MB.on())&&Q0.bloom)Bloom.run();else{if(Bloom.rt)Bloom.free();renderer.render(scene,cam)}}
 function applyNight(){const n=S.night?1:0;NU.nN.value=n;hemi.color.set(n?0x8492b8:0xd6e8ff);hemi.groundColor.set(n?0x453a3c:0x8d8678);hemi.intensity=n?.62:2;sun.color.set(n?0xaebcf0:0xffecd2);sun.intensity=n?.42:3.1;const w=!n&&S.rain;if(w){hemi.color.set(0xd3dbe4);hemi.intensity=2.15;sun.intensity=.75;sun.color.set(0xe8edf2)}sun.castShadow=!n&&!w&&Q0.shadow>0;
   seaLight(n,w);n?scene.fog.color.copy(FOGN):scene.fog.color.set(FOG);fogU.fc.value.copy(scene.fog.color);n?Tex.lo.value.setRGB(.075,.055,.10):Tex.lo.value.set(w?0x8f9ba6:S.map!=='tokio'?FOGK:FOG);n?Tex.hi.value.setRGB(.006,.009,.026):Tex.hi.value.set(w?0x7d8993:S.map!=='tokio'?0x2f7cc4:0x3f86cc);wind.material.color.set(n?0x5a6680:0xffffff)}
 
@@ -1533,7 +1552,7 @@ function readInput(dt){
 const DT=1/120,game={state:'menu',shake:0,scrape:0,rail:0,endT:0,passed:0,time:0,top:0,s0:0,max:0};let prev={x:0,z:0,yaw:0,s:0},perf=0;
 const snap=()=>{prev.x=car.x;prev.z=car.z;prev.yaw=car.yaw;prev.s=car.s};
 function newWorld(){clearChunks();Skid.clear();Road.reset(+S.lanes);roadTexture();ensureKit();Zone.reset();buildTextures();car.place(400,Road.laneD(Math.floor(Road.n/2)));snap();updateChunks(true);Traffic.reset();
-  Object.assign(game,{shake:0,scrape:0,rail:0,endT:0,passed:0,time:0,top:0,s0:car.s,max:0});Score.reset();vis.first=true;vis.kick=0;vis.roll=vis.rollV=vis.pitch=vis.pitchV=0}
+  Object.assign(game,{shake:0,scrape:0,rail:0,endT:0,passed:0,time:0,top:0,s0:car.s,max:0});Score.reset();vis.first=true;vis.kick=0;vis.roll=vis.rollV=vis.pitch=vis.pitchV=vis.sway=vis.swayV=vis.gp=0}
 function show(){const st=game.state;$('menu').classList.toggle('hide',st!=='menu'&&st!=='pause');$('over').classList.toggle('hide',st!=='over');$('hud').classList.toggle('hide',st==='menu'||st==='over');
   const p=st==='pause';$('mTitle').classList.toggle('hide',p);$('mPause').classList.toggle('hide',!p);$('runSet').classList.toggle('hide',p);$('bRe').classList.toggle('hide',!p);$('bMenu').classList.toggle('hide',!p);$('bGo').textContent=p?'Weiter':'Losfahren';layout()}
 function start(){Snd.start();release();newWorld();game.state='run';document.activeElement?.blur();show()}
@@ -1613,7 +1632,7 @@ function tick(dt){
   acc+=dt*ts;while(acc>=DT){step(DT);acc-=DT}
   if(st==='run'||st==='crash'){updateChunks(false);hud(dt)}
   Snd.update(st==='run'||st==='crash');draw(st==='pause'?0:dt,acc/DT);adapt(dt)}
-window.TR={Skid,City,Coast,sea,CARS,setCar,setLack,renderer,scene,CU,Tex,buildTextures,NU,applyLook,applyRain,rain,mist,applyNight,applyWet,Bloom,Mirror,draw0:()=>render(),mem:()=>renderer.info.memory,upd:()=>updateChunks(false),Zone,Kit,chunks,cam,applyGfx,Score,car,Traffic,Road,TUNE,S,game,inp,keys,step,tick,start,wheel,newWorld,get pr(){return pr},info:()=>renderer.info.render};
+window.TR={MB,vis,Skid,City,Coast,sea,CARS,setCar,setLack,renderer,scene,CU,Tex,buildTextures,NU,applyLook,applyRain,rain,mist,applyNight,applyWet,Bloom,Mirror,draw0:()=>render(),mem:()=>renderer.info.memory,upd:()=>updateChunks(false),Zone,Kit,chunks,cam,applyGfx,Score,car,Traffic,Road,TUNE,S,game,inp,keys,step,tick,start,wheel,newWorld,get pr(){return pr},info:()=>renderer.info.render};
 // Tunnel- und Wind-Material schon beim Laden vorbereiten, sonst ruckelt es beim ersten Mal
 for(const m of[tubeMat,tubeRoad]){const g=new GB();g.bx(0,.01,0,.01,0,.01,0x000000,'t');const q=g.geo();q.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(12),2));const w=new THREE.Mesh(q,m);w.position.y=-20;w.frustumCulled=false;scene.add(w)}
 syncUI();newWorld();applyGfx();wind.visible=true;renderer.compile(scene,cam);show();requestAnimationFrame(frame);
